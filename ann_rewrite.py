@@ -337,7 +337,7 @@ class AdamW(Optimizer):
 
         first_unbias = self.v[name]/ (1-self.beta1**self.t)
         second_unbias = self.q[name] / (1-self.beta2**self.t)
-        if (name == "W1" or name == "W2"):
+        if (name[0] != "b"):
           model.params[name] = model.params[name] - self.lr * ((first_unbias/ (np.sqrt(second_unbias) + self.epsilon)) + self.weight_decay * model.params[name])
 
         else:
@@ -354,24 +354,29 @@ class EmbedMLP(SoftmaxClassifier):
             "b1": np.zeros(h),
             "W2": np.random.randn(h, c) * np.sqrt(2/h),
             "b2": np.zeros(c),
-            "E": np.zeros(n_elements, d)
+            "E":  np.random.normal(loc=0.0, scale=0.1, size=(n_elements, d))
             }
         
 
     def embed(self, X):
-        return self.E[X[:, 0]] + self.E[X[:, 1]]
+        return self.params["E"][X[:, 0]] + self.params["E"][X[:, 1]]
 
     def __call__(self, X):
         Z = self.embed(X)
         H = np.maximum(0, Z @ self.params["W1"] + self.params["b1"])
         return H @ self.params["W2"] + self.params["b2"]
+
+    def one_hot(self, X:np.ndarray, y:np.ndarray, p:np.ndarray):
+          c = p.shape[1]
+          one_hot = np.eye(c)[y]
+          return one_hot
         
 
     def grad(self, X, y):
         Z = self.embed(X)
         p = self.probs(X) 
         # H has shape (n,h)
-        H_in = X @ self.params["W1"] + self.params["b1"]
+        H_in = Z @ self.params["W1"] + self.params["b1"]
         H_out = np.maximum(0, H_in)
 
         #shape (n,c)
@@ -388,7 +393,7 @@ class EmbedMLP(SoftmaxClassifier):
         dOuth_inh = np.where(H_in > 0, 1, 0)
 
         # shape (n,d)
-        dInh_W1 = X
+        dInh_W1 = Z
         dInh_b1 = 1
         dInh_Z = self.params["W1"]
 
@@ -406,8 +411,8 @@ class EmbedMLP(SoftmaxClassifier):
 
 
         de = np.zeros_like(self.params["E"])
-        np.add.at(de, X[:, 0], dz[:, :self.params["E"].shape[1]])
-        np.add.at(de, X[:, 1], dz[:, :self.params["E"].shape[1]:])
+        np.add.at(de, X[:, 0], dz)
+        np.add.at(de, X[:, 1], dz)
         #dw1 += 2*self.reg * self.params["W1"]
         db1 = np.mean(((dLoss_scores @ dScores_outh.T) * dOuth_inh), axis = 0)
         return {"W2": dw2,
